@@ -10,6 +10,7 @@ import threading
 import time
 import traceback
 from collections.abc import Callable
+from multiprocessing.connection import Connection
 from typing import cast
 
 from django import db
@@ -128,7 +129,7 @@ class Futures:
     lock: threading.Lock
 
 
-def threaded_worker(supervisor_queue: multiprocessing.SimpleQueue):
+def threaded_worker(supervisor_pipe: Connection):
     broker = get_broker()
 
     sched_event = threading.Event()
@@ -164,7 +165,7 @@ def threaded_worker(supervisor_queue: multiprocessing.SimpleQueue):
     def cancel_timed_out_futures():
         assert timeout is not None
         assert timeout > 0
-        while not cancel_event.wait(30):
+        while not cancel_event.wait(1):
             with futures.lock:
                 futures_copy = futures.data.copy()
             now = time.monotonic()
@@ -176,10 +177,10 @@ def threaded_worker(supervisor_queue: multiprocessing.SimpleQueue):
                         case 1:
                             logger.info('using ptrace as a last resort')
                             raise_in_thread(info.thread_id, TimeoutError)
-                            supervisor_queue.put(('unblock_thread', info.native_thread_id))
+                            supervisor_pipe.send(('unblock_thread', info.native_thread_id))
                         case _:
                             logger.error('unable to unblock a timed out thread, restarting all workers')
-                            supervisor_queue.put('exit')
+                            supervisor_pipe.send('exit')
                     info.timeout_attempts += 1
         logger.info('cancel thread exiting')
 
@@ -269,13 +270,18 @@ def unblock_thread(pid, tid):
 
 
 def supervisor_process():
-    supervisor_queue = multiprocessing.SimpleQueue()
+    supervisor_pipe, writer = multiprocessing.Pipe(duplex=False)
 
-    process = multiprocessing.Process(target=threaded_worker, args=(supervisor_queue,), daemon=True)
+    process = multiprocessing.Process(target=threaded_worker, args=(writer,), daemon=True)
     process.start()
 
+    writer.close()
+
     while True:
-        task = supervisor_queue.get()
+        try:
+            task = supervisor_pipe.recv()
+        except EOFError:
+            break
         try:
             match task:
                 case 'unblock_thread', tid:
