@@ -5,7 +5,6 @@ import dataclasses
 import logging
 import multiprocessing
 import pydoc
-import signal
 import threading
 import time
 import traceback
@@ -23,10 +22,8 @@ from django_q.scheduler import scheduler
 from django_q.signals import post_execute, post_execute_in_worker, pre_execute
 from django_q.signing import SignedPackage
 from django_q.utils import get_func_repr
-from ptrace.debugger import ProcessSignal, PtraceDebugger
-from ptrace.syscall import SYSCALL_NAMES
 
-NR_sched_yield = next(k for k, v in SYSCALL_NAMES.items() if v == 'sched_yield')
+from django_q_mt._ptrace import unblock_thread
 
 ctypes.pythonapi.PyThreadState_SetAsyncExc.argtypes = [ctypes.c_long, ctypes.py_object]
 ctypes.pythonapi.PyThreadState_SetAsyncExc.restype = ctypes.c_int
@@ -165,7 +162,7 @@ def threaded_worker(supervisor_pipe: Connection):
     def cancel_timed_out_futures():
         assert timeout is not None
         assert timeout > 0
-        while not cancel_event.wait(1):
+        while not cancel_event.wait(10):
             with futures.lock:
                 futures_copy = futures.data.copy()
             now = time.monotonic()
@@ -244,31 +241,6 @@ def threaded_worker(supervisor_pipe: Connection):
     # cancel_event.set()
 
 
-def unblock_thread(pid, tid):
-    logger.info(f'unblocking timed out thread {tid=}')
-    debugger = PtraceDebugger()
-    try:
-        debugger.addProcess(pid, False)
-        thread = debugger.addProcess(tid, False, is_thread=True)
-
-        thread.singleStep()
-        thread.kill(signal.SIGINT)
-
-        thread.waitSignals(signal.SIGTRAP, signal.SIGSTOP, signal.SIGINT)
-
-        thread.syscall()
-        debugger.waitSyscall()
-
-        # replace the blocked syscall with a benign sched_yield. orig_rax
-        # shouldn't do any damage if the thread isn't blocked on a syscall
-        thread.setreg('orig_rax', NR_sched_yield)
-        logger.info(f'thread {tid=} unblocked')
-    except ProcessSignal as e:
-        logger.info(f'ProcessSignal during syscall wait: {e}')
-    finally:
-        debugger.quit()
-
-
 def supervisor_process():
     supervisor_pipe, writer = multiprocessing.Pipe(duplex=False)
 
@@ -285,6 +257,7 @@ def supervisor_process():
         try:
             match task:
                 case 'unblock_thread', tid:
+                    logger.info(f'unblocking timed out thread {tid=}')
                     unblock_thread(process.pid, tid)
                 case 'exit':
                     break

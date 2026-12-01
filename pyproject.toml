@@ -1,6 +1,6 @@
 [project]
 name = "django-q-mt"
-version = "0.11"
+version = "0.12"
 description = "Multi-threaded django-q2 worker"
 authors = [{name = "Marcin Bachry", email = "hegel666@gmail.com"}]
 readme = "README.md"
@@ -42,6 +42,7 @@ ignore = [
     "UP031", # Allow percent format
     "RUF022", # Allow unsorted __all__ value
     "Q000",
+    "RUF012", # Mutable class attributes should be annotated with `typing.ClassVar`
 ]
 
 [tool.ruff.format]
