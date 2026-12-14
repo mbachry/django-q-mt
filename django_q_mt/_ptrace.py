@@ -1,4 +1,5 @@
 import ctypes
+import errno
 import logging
 import os
 import platform
@@ -96,7 +97,7 @@ def _set_syscall_return(thread, val: int) -> None:
         thread.setreg('rax', u64)
 
 
-def unblock_thread(pid, tid, ret_err: int = -1):
+def unblock_thread(pid, tid, ret_err: int = -errno.ETIMEDOUT):
     debugger = PtraceDebugger()
     try:
         if tid != pid:
