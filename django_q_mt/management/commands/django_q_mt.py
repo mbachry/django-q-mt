@@ -94,6 +94,7 @@ def run_scheduler(broker, sched_event):
             scheduler(broker)
         except Exception:
             logger.exception('scheduler failed')
+        db.close_old_connections()
         if sched_event.wait(30):
             logger.info('scheduler exiting')
             break
@@ -158,6 +159,7 @@ def threaded_worker(supervisor_pipe: Connection):
             pool_sem.release()
             with futures.lock:
                 del futures.data[future]
+            db.close_old_connections()
 
     def cancel_timed_out_futures():
         assert timeout is not None

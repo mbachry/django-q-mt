@@ -1,6 +1,6 @@
 [project]
 name = "django-q-mt"
-version = "0.13"
+version = "0.14"
 description = "Multi-threaded django-q2 worker"
 authors = [{name = "Marcin Bachry", email = "hegel666@gmail.com"}]
 readme = "README.md"
